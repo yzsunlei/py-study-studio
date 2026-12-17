@@ -1,0 +1,86 @@
+name: build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.os }} · ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: x64
+          - os: windows-latest
+            arch: arm64
+          - os: macos-latest
+            arch: x64
+          - os: macos-latest
+            arch: arm64
+    env:
+      # 不做代码签名：macOS 由 scripts/mac-adhoc-sign.sh 在本地处理
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安装依赖（含原生模块重建）
+        run: npm ci
+
+      - name: 按目标架构重建原生模块
+        run: npx electron-builder install-app-deps --arch ${{ matrix.arch }}
+
+      - name: 校验原生模块二进制
+        run: node scripts/verify-native-modules.mjs
+
+      - name: 无遥测检查
+        run: node scripts/check-no-telemetry.mjs
+
+      - name: 依赖许可校验
+        run: node scripts/license-report.mjs
+
+      - name: 静态检查
+        run: npm run lint
+
+      - name: 单元测试
+        run: npm test
+
+      - name: 构建前端与主进程
+        run: npm run build
+
+      - name: 打包安装包
+        run: npx electron-builder --${{ matrix.arch }} --publish never
+
+      - name: 上传安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: PyStudy-${{ matrix.os }}-${{ matrix.arch }}
+          path: |
+            release/**/*.exe
+            release/**/*.dmg
+            release/**/*.blockmap
+            release/**/*.yml
+          if-no-files-found: error
+
+      - name: 失败时上传构建日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs-${{ matrix.os }}-${{ matrix.arch }}
+          path: |
+            release/**/builder-debug.yml
+            release/**/*.log
+            npm-debug.log*
+          if-no-files-found: ignore

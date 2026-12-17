@@ -1,0 +1,60 @@
+{
+  "name": "py-study-workbench",
+  "productName": "PyStudy",
+  "version": "0.1.0",
+  "description": "AI 全栈学习工作台（PyStudy）· 本地桌面工具",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist-electron/main.js",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test test/",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "smoke": "electron . --smoke",
+    "postinstall": "node scripts/postinstall.mjs",
+    "pack": "npm run build && node scripts/pack.mjs --dir",
+    "dist": "npm run build && node scripts/pack.mjs",
+    "verify:native": "node scripts/verify-native-modules.mjs",
+    "rebuild:electron": "electron-builder install-app-deps",
+    "check:telemetry": "node scripts/check-no-telemetry.mjs",
+    "licenses": "node scripts/license-report.mjs",
+    "licenses:write": "node scripts/license-report.mjs --write",
+    "screenshot": "electron scripts/capture-screenshot.cjs",
+    "release:check": "npm run lint && npm test && npm run build && npm run verify:native && npm run check:telemetry && npm run licenses"
+  },
+  "dependencies": {
+    "@langchain/anthropic": "^0.3.34",
+    "@langchain/core": "^0.3.80",
+    "@langchain/openai": "^0.3.17",
+    "openai": "^4.104.0",
+    "pinia": "^2.3.0",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "optionalDependencies": {
+    "better-sqlite3": "^11.8.1",
+    "node-pty": "^1.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "eslint": "^9.17.0",
+    "eslint-plugin-vue": "^9.32.0",
+    "globals": "^15.14.0",
+    "prettier": "^3.4.2",
+    "vite": "^5.4.11",
+    "vite-plugin-electron": "^0.28.8"
+  },
+  "overrides": {
+    "rollup": "npm:@rollup/wasm-node@^4.30.0"
+  }
+}

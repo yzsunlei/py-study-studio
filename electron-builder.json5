@@ -1,0 +1,49 @@
+{
+  "appId": "dev.pystudy.workbench",
+  "productName": "PyStudy",
+  "copyright": "Copyright © 2026 PyStudy contributors",
+  "directories": {
+    "output": "release/${version}",
+    "buildResources": "build"
+  },
+  // 只打包构建产物，源码、测试与文档不进入安装包
+  "files": ["dist/**/*", "dist-electron/**/*", "package.json"],
+  "asar": true,
+  // 原生模块必须解包，asar 内无法 dlopen
+  "asarUnpack": [
+    "**/node_modules/better-sqlite3/**",
+    "**/node_modules/node-pty/**",
+    "**/node_modules/tree-sitter*/**",
+    "**/*.node"
+  ],
+  // 打包阶段不再从源码重建原生模块：二进制由 npm install 的 postinstall
+  // 或 CI 的 install-app-deps --arch 准备，避免本机缺 Python/MSVC 时打包失败
+  "npmRebuild": false,
+  "win": {
+    "target": [
+      { "target": "nsis", "arch": ["x64"] },
+      { "target": "nsis", "arch": ["arm64"] }
+    ],
+    "artifactName": "${productName}-${version}-win-${arch}.${ext}"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "shortcutName": "PyStudy"
+  },
+  "mac": {
+    "target": [
+      { "target": "dmg", "arch": ["x64", "arm64"] }
+    ],
+    "category": "public.app-category.developer-tools",
+    "artifactName": "${productName}-${version}-mac-${arch}.${ext}",
+    // 默认不签名：维护者可在本地执行 scripts/mac-adhoc-sign.sh
+    "identity": null,
+    "hardenedRuntime": false
+  },
+  "dmg": {
+    "title": "${productName} ${version}"
+  }
+}
