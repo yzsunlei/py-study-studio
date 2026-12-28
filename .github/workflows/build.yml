@@ -25,6 +25,8 @@ jobs:
             arch: x64
           - os: macos-latest
             arch: arm64
+          - os: ubuntu-latest
+            arch: x64
     env:
       # 不做代码签名：macOS 由 scripts/mac-adhoc-sign.sh 在本地处理
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'

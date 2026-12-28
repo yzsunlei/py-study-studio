@@ -24,7 +24,7 @@
    npm run licenses
    ```
 
-4. **四矩阵构建**：推送 `v*` 标签或手动触发 `.github/workflows/build.yml`，产出 win-x64、win-arm64、mac-x64、mac-arm64 四个安装包。
+4. **多平台矩阵构建**：推送 `v*` 标签或手动触发 `.github/workflows/build.yml`，产出 win-x64、win-arm64、mac-x64、mac-arm64 与 linux-x64 五个产物（V2 起支持 Linux）。
 5. **手动冒烟**：按下文清单在至少一个平台上完整走一遍，把结果记录到本文末尾。
 6. **上传 GitHub Releases**：手动上传四个安装包，正文粘贴 CHANGELOG 对应段落；不做自动更新，不配置更新服务端。
 7. **打标签**：`git tag v<x.y.z>` 并推送（若第 2 步已生成标签则跳过）。
@@ -89,5 +89,5 @@ node scripts/check-no-telemetry.mjs
 
 - 代码层面：`node --test test/` 309 项（308 通过、1 跳过——符号链接环境限制）；`npx eslint .` 0 问题；`npx vite build` 通过；`npx electron . --smoke` 输出 `SMOKE_OK`。
 - 发布检查：`node scripts/check-no-telemetry.mjs` 通过（101 个源文件）；`node scripts/license-report.mjs` 通过（19 个直接依赖）；`node scripts/verify-native-modules.mjs` 在本机按预期失败，报出 `better-sqlite3`、`node-pty` 缺失。
-- 未完成：四矩阵真实构建（本机无 macOS 与 ARM 环境、无原生模块编译工具链）、安装包安装启动、断网抓包、macOS ad-hoc 签名实机执行。
+- 未完成：多平台矩阵真实构建（本机无 macOS / Linux 与 ARM 环境、无原生模块编译工具链）、Linux 安装包实机启动、安装包安装启动、断网抓包、macOS ad-hoc 签名实机执行。
 - 结论：v0.1.0 具备源码构建与冒烟启动能力；正式对外发布前必须补完上述未完成项。

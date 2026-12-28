@@ -13,11 +13,27 @@ export class BridgeError extends Error {
   }
 }
 
+/**
+ * 把 Vue 响应式代理展开成普通对象再送进 IPC。
+ * Proxy 带内部槽，结构化克隆会直接抛 "An object could not be cloned."，
+ * 所以凡是来自 store/响应式表单的入参都先过一遍这里。
+ */
+function toPlain(value) {
+  if (value === null || typeof value !== 'object') return value
+  // 这几类原生对象本身可克隆，展开反而会丢信息
+  if (value instanceof Date || value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return value
+  if (typeof Blob !== 'undefined' && value instanceof Blob) return value
+  if (Array.isArray(value)) return value.map(toPlain)
+  const out = {}
+  for (const key of Object.keys(value)) out[key] = toPlain(value[key])
+  return out
+}
+
 async function call(fn, ...args) {
   if (typeof fn !== 'function') {
     throw new BridgeError('NOT_DESKTOP', '该功能仅在桌面端可用')
   }
-  const result = await fn(...args)
+  const result = await fn(...args.map(toPlain))
   if (!result || result.ok !== true) {
     const code = result?.error?.code ?? 'INTERNAL_ERROR'
     const message = result?.error?.message ?? '调用失败'
@@ -31,6 +47,9 @@ export const bridge = {
   app: {
     info: () => call(desktop?.app?.info),
     reportError: (payload) => call(desktop?.app?.reportError, payload),
+    backup: (payload) => call(desktop?.app?.backup, payload),
+    restore: (payload) => call(desktop?.app?.restore, payload),
+    checkUpdate: () => call(desktop?.app?.checkUpdate),
   },
   workspace: {
     status: () => call(desktop?.workspace?.status),
@@ -115,6 +134,69 @@ export const bridge = {
     start: (payload) => call(desktop?.run?.start, payload),
     cancel: (runId) => call(desktop?.run?.cancel, { runId }),
     readFile: (targetPath, projectId) => call(desktop?.fs?.read, { path: targetPath, projectId }),
+  },
+  plan: {
+    goals: () => call(desktop?.plan?.goals),
+    saveGoal: (payload) => call(desktop?.plan?.goalSave, payload),
+    removeGoal: (goalId, keepTasks) => call(desktop?.plan?.goalDelete, { goalId, keepTasks }),
+    tasks: (payload) => call(desktop?.plan?.tasks, payload),
+    saveTask: (payload) => call(desktop?.plan?.taskSave, payload),
+    removeTask: (taskId) => call(desktop?.plan?.taskDelete, { taskId }),
+    board: (payload) => call(desktop?.plan?.board, payload),
+    generate: (goalId) => call(desktop?.plan?.generate, { goalId }),
+    confirm: (goalId, tasks) => call(desktop?.plan?.confirm, { goalId, tasks }),
+  },
+  material: {
+    list: (projectId) => call(desktop?.material?.list, { projectId }),
+    import: (payload) => call(desktop?.material?.import, payload),
+    chunks: (materialId) => call(desktop?.material?.chunks, { materialId }),
+    remove: (materialId) => call(desktop?.material?.remove, { materialId }),
+    status: () => call(desktop?.material?.status),
+    embed: (limit) => call(desktop?.material?.embed, { limit }),
+  },
+  search: {
+    hybrid: (payload) => call(desktop?.search?.hybrid, payload),
+  },
+  code: {
+    tree: (projectId, dir) => call(desktop?.code?.tree, { projectId, dir }),
+    read: (projectId, filePath) => call(desktop?.code?.read, { projectId, path: filePath }),
+    symbols: (projectId, filePath) => call(desktop?.code?.symbols, { projectId, path: filePath }),
+    callers: (payload) => call(desktop?.code?.callers, payload),
+  },
+  practice: {
+    list: (payload) => call(desktop?.practice?.list, payload),
+    get: (itemId) => call(desktop?.practice?.get, { itemId }),
+    save: (payload) => call(desktop?.practice?.save, payload),
+    remove: (itemId) => call(desktop?.practice?.remove, { itemId }),
+    generate: (payload) => call(desktop?.practice?.generate, payload),
+    answer: (payload) => call(desktop?.practice?.answer, payload),
+    attempts: (itemId) => call(desktop?.practice?.attempts, { itemId }),
+    stats: (payload) => call(desktop?.practice?.stats, payload),
+  },
+  memory: {
+    list: (payload) => call(desktop?.memory?.list, payload),
+    save: (payload) => call(desktop?.memory?.save, payload),
+    remove: (memoryId) => call(desktop?.memory?.remove, { memoryId }),
+    clear: () => call(desktop?.memory?.clear),
+  },
+  profile: {
+    get: () => call(desktop?.profile?.get),
+    set: (key, value) => call(desktop?.profile?.set, { key, value }),
+    remove: (key) => call(desktop?.profile?.remove, { key }),
+  },
+  usage: {
+    summary: (payload) => call(desktop?.usage?.summary, payload),
+    record: (payload) => call(desktop?.usage?.record, payload),
+    setBudget: (limitMicro) => call(desktop?.usage?.setBudget, { limitMicro }),
+    check: () => call(desktop?.usage?.check),
+  },
+  review: {
+    daily: (payload) => call(desktop?.review?.daily, payload),
+    weekly: (payload) => call(desktop?.review?.weekly, payload),
+    list: (payload) => call(desktop?.review?.list, payload),
+    get: (reportId) => call(desktop?.review?.get, { reportId }),
+    timeline: (payload) => call(desktop?.review?.timeline, payload),
+    exportReport: (reportId) => call(desktop?.review?.export, { reportId }),
   },
   events: {
     onRunChunk: (cb) => desktop?.events?.onRunChunk?.(cb) ?? (() => {}),

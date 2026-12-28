@@ -20,6 +20,8 @@
   // 或 CI 的 install-app-deps --arch 准备，避免本机缺 Python/MSVC 时打包失败
   "npmRebuild": false,
   "win": {
+    // 图标源文件，electron-builder 由它生成 exe 图标
+    "icon": "build/icon.ico",
     "target": [
       { "target": "nsis", "arch": ["x64"] },
       { "target": "nsis", "arch": ["arm64"] }
@@ -45,5 +47,14 @@
   },
   "dmg": {
     "title": "${productName} ${version}"
+  },
+  // Linux：V2 新增，AppImage 免安装 + deb 包
+  "linux": {
+    "target": [
+      { "target": "AppImage", "arch": ["x64"] },
+      { "target": "deb", "arch": ["x64"] }
+    ],
+    "category": "Education",
+    "artifactName": "${productName}-${version}-linux-${arch}.${ext}"
   }
 }

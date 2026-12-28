@@ -54,9 +54,20 @@ export function createArtifactService(options) {
     fs = fsDefault,
     now = () => Date.now(),
     createRepository = (db) => createArtifactRepository(db),
+    onEvent = null,
   } = options
 
   if (!getDatabase) throw new AppError(ErrorCodes.INTERNAL_ERROR, '产物服务缺少数据库入口')
+
+  /** 产物事件只用于学习计划回流，回调失败绝不影响产物主流程 */
+  function notify(event) {
+    if (!onEvent) return
+    try {
+      onEvent(event)
+    } catch (error) {
+      logger?.warn?.('产物事件回调失败', { message: error?.message })
+    }
+  }
 
   const verifier =
     options.verifier ?? createArtifactVerifier({ exec, guard, logger, now, delay: options.delay })
@@ -136,6 +147,7 @@ export function createArtifactService(options) {
       hasVerify: Boolean(artifact.verify),
     })
 
+    notify({ type: 'submitted', artifact })
     return artifact
   }
 
@@ -199,6 +211,8 @@ export function createArtifactService(options) {
       error: result.status === 'failed' ? result.reason ?? '验证失败' : null,
       verifiedAt: result.endedAt ?? now(),
     })
+
+    notify({ type: result.status === 'verified' ? 'verified' : 'failed', artifact: updated })
 
     return {
       ...updated,

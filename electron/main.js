@@ -1,4 +1,5 @@
 import { BrowserWindow, app, net, safeStorage, shell } from 'electron'
+import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -17,10 +18,24 @@ import { createIndexService } from './index/indexService.js'
 import { createArtifactService } from './artifact/artifactService.js'
 import { createNoteService } from './note/noteService.js'
 import { createKnowledgeService } from './knowledge/knowledgeService.js'
+import { createPlanService } from './plan/planService.js'
+import { createPracticeService } from './practice/practiceService.js'
+import { createReviewService } from './review/reviewService.js'
+import { createEmbeddingClient } from './embed/embeddingClient.js'
+import { createMaterialService } from './material/materialService.js'
+import { createMaterialRepository } from './material/repository.js'
+import { createHybridSearch } from './search/hybridSearch.js'
+import { createCodeService } from './code/codeService.js'
+import { createMemoryService } from './memory/memoryService.js'
+import { createProfileService } from './memory/profileService.js'
+import { createUsageService } from './usage/usageService.js'
+import { createPlatformService } from './platform/platformService.js'
 import { createWorkbenchService } from './workbench/workbenchService.js'
 import { broadcast } from './ipc/handle.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+/** 开发态窗口图标；打包后该路径不存在，改用 exe 内嵌图标 */
+const buildIcon = path.join(__dirname, '../build/icon.png')
 const isSmoke = process.argv.includes('--smoke')
 const devServerUrl = process.env.VITE_DEV_SERVER_URL || null
 
@@ -109,6 +124,8 @@ async function bootstrap() {
   let indexService = null
   /** @type {ReturnType<typeof createArtifactService>|null} */
   let artifactService = null
+  /** @type {ReturnType<typeof createPlanService>|null} */
+  let planService = null
   const resolveProjectRoot = (projectId) => projectService?.getProjectRoot(projectId ?? null) ?? null
 
   const guard = createPathGuard({ getProjectRoot: resolveProjectRoot, logger })
@@ -153,6 +170,8 @@ async function bootstrap() {
     guard,
     exec,
     logger,
+    // 产物入库与验证结果回流到学习任务（11）
+    onEvent: (event) => planService?.handleArtifactEvent(event),
   })
   lifecycle.onCleanup(() => artifactService?.dispose(), 'artifact-service')
 
@@ -168,6 +187,71 @@ async function bootstrap() {
     project: projectService,
     notes: noteService,
     artifacts: artifactService,
+    logger,
+  })
+
+  // 学习计划依赖项目与索引（符号来源校验），产物事件已在上面接入回流
+  planService = createPlanService({
+    getDatabase: () => workspace.getDatabase(),
+    project: projectService,
+    search: indexService,
+    logger,
+  })
+
+  const reviewService = createReviewService({
+    getDatabase: () => workspace.getDatabase(),
+    logger,
+  })
+
+  // 练习依赖计划服务做任务回流；执行验证暂未注入，代码题会标记为未验证
+  const practiceService = createPracticeService({
+    getDatabase: () => workspace.getDatabase(),
+    plan: planService,
+    logger,
+  })
+
+  // 资料与检索：嵌入未配置时自动降级为全文 + 符号
+  const embeddingClient = createEmbeddingClient()
+  let materialRepository = null
+  let materialRepositoryDb = null
+  const getMaterialRepository = () => {
+    const db = workspace.getDatabase()
+    if (!db) return null
+    if (!materialRepository || materialRepositoryDb !== db) {
+      materialRepository = createMaterialRepository(db)
+      materialRepositoryDb = db
+    }
+    return materialRepository
+  }
+
+  const materialService = createMaterialService({
+    getDatabase: () => workspace.getDatabase(),
+    embed: embeddingClient,
+    emit: (event) => broadcast(BrowserWindow.getAllWindows(), 'material:progress', event),
+    logger,
+  })
+
+  const searchService = createHybridSearch({
+    index: indexService,
+    embed: embeddingClient,
+    materials: getMaterialRepository,
+    logger,
+  })
+
+  const codeService = createCodeService({
+    getDatabase: () => workspace.getDatabase(),
+    project: projectService,
+  })
+
+  // 画像、记忆、用量与平台能力
+  const memoryService = createMemoryService({ getDatabase: () => workspace.getDatabase() })
+  const profileService = createProfileService({ getDatabase: () => workspace.getDatabase() })
+  const usageService = createUsageService({ getDatabase: () => workspace.getDatabase() })
+  const platformService = createPlatformService({
+    getDatabase: () => workspace.getDatabase(),
+    getDatabasePath: () => workspace.getStatus()?.dbFile ?? null,
+    currentVersion: app.getVersion(),
+    manifestUrl: process.env.PYSTUDY_UPDATE_URL ?? null,
     logger,
   })
 
@@ -193,6 +277,16 @@ async function bootstrap() {
     artifact: artifactService,
     note: noteService,
     knowledge: knowledgeService,
+    plan: planService,
+    practice: practiceService,
+    material: materialService,
+    search: searchService,
+    code: codeService,
+    memory: memoryService,
+    profile: profileService,
+    usage: usageService,
+    platform: platformService,
+    review: reviewService,
     workbench: createWorkbenchService({
       getDatabase: () => workspace.getDatabase(),
       logger,
@@ -236,6 +330,10 @@ function createWindow() {
     show: false,
     title: 'PyStudy',
     backgroundColor: '#0f1115',
+    // 开发时用 build/ 下的图标；打包后由 exe 内嵌图标接管
+    icon: fs.existsSync(buildIcon) ? buildIcon : undefined,
+    // 默认隐藏菜单栏（按 Alt 可临时唤出），不影响快捷键
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

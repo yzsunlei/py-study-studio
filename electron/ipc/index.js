@@ -8,6 +8,12 @@ import { registerIndexIpc } from './indexIpc.js'
 import { registerArtifactIpc } from './artifactIpc.js'
 import { registerNoteIpc } from './noteIpc.js'
 import { registerKnowledgeIpc } from './knowledgeIpc.js'
+import { registerPlanIpc } from './planIpc.js'
+import { registerPracticeIpc } from './practiceIpc.js'
+import { registerMaterialIpc } from './materialIpc.js'
+import { registerCodeIpc } from './codeIpc.js'
+import { registerMemoryIpc } from './memoryIpc.js'
+import { registerReviewIpc } from './reviewIpc.js'
 import { registerRunIpc } from './runIpc.js'
 
 /**
@@ -84,5 +90,11 @@ export function registerIpc({ services, logger }) {
   registerArtifactIpc({ services, logger })
   registerNoteIpc({ services, logger })
   registerKnowledgeIpc({ services, logger })
+  registerPlanIpc({ services, logger })
+  registerPracticeIpc({ services, logger })
+  registerMaterialIpc({ services, logger })
+  registerCodeIpc({ services, logger })
+  registerMemoryIpc({ services, logger })
+  registerReviewIpc({ services, logger })
   registerRunIpc({ services, logger })
 }

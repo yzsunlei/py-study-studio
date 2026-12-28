@@ -1,4 +1,6 @@
 import { createRequire } from 'node:module'
+import fs from 'node:fs'
+import path from 'node:path'
 import { AppError, ErrorCodes } from '../errors.js'
 
 const require = createRequire(import.meta.url)
@@ -314,13 +316,192 @@ export const MIGRATIONS = [
       `)
     },
   },
+  {
+    version: 9,
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS learning_goals (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          description TEXT,
+          project_id TEXT,
+          status TEXT NOT NULL DEFAULT 'active',
+          target_date INTEGER,
+          created_at INTEGER,
+          updated_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_goals_status ON learning_goals(status, updated_at);
+
+        CREATE TABLE IF NOT EXISTS learning_tasks (
+          id TEXT PRIMARY KEY,
+          goal_id TEXT REFERENCES learning_goals(id) ON DELETE SET NULL,
+          title TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'todo',
+          due_at INTEGER,
+          source_json TEXT,
+          artifact_id TEXT,
+          practice_item_id TEXT,
+          completed_by TEXT,
+          completed_at INTEGER,
+          fail_count INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_tasks_goal ON learning_tasks(goal_id, due_at);
+        CREATE INDEX IF NOT EXISTS idx_tasks_status ON learning_tasks(status, due_at);
+
+        CREATE TABLE IF NOT EXISTS review_reports (
+          id TEXT PRIMARY KEY,
+          period TEXT NOT NULL,
+          start_at INTEGER NOT NULL,
+          end_at INTEGER NOT NULL,
+          content TEXT,
+          stats_json TEXT,
+          created_at INTEGER
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_reviews_period ON review_reports(period, start_at);
+      `)
+    },
+  },
+  {
+    version: 10,
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS practice_items (
+          id TEXT PRIMARY KEY,
+          goal_id TEXT,
+          project_id TEXT,
+          task_id TEXT,
+          kind TEXT NOT NULL,
+          prompt TEXT NOT NULL,
+          answer_json TEXT,
+          explanation TEXT,
+          sources_json TEXT,
+          difficulty INTEGER DEFAULT 1,
+          created_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_practice_goal ON practice_items(goal_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_practice_task ON practice_items(task_id);
+
+        CREATE TABLE IF NOT EXISTS practice_attempts (
+          id TEXT PRIMARY KEY,
+          item_id TEXT NOT NULL REFERENCES practice_items(id) ON DELETE CASCADE,
+          answer_json TEXT,
+          correct INTEGER NOT NULL,
+          score REAL,
+          feedback TEXT,
+          duration_ms INTEGER,
+          created_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_attempts_item ON practice_attempts(item_id, created_at);
+
+        CREATE TABLE IF NOT EXISTS review_schedules (
+          item_id TEXT PRIMARY KEY REFERENCES practice_items(id) ON DELETE CASCADE,
+          stability REAL,
+          difficulty REAL,
+          reps INTEGER DEFAULT 0,
+          lapses INTEGER DEFAULT 0,
+          due_at INTEGER,
+          last_reviewed_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_schedules_due ON review_schedules(due_at);
+      `)
+    },
+  },
+  {
+    version: 11,
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS materials (
+          id TEXT PRIMARY KEY,
+          project_id TEXT,
+          kind TEXT NOT NULL,
+          title TEXT NOT NULL,
+          source_path TEXT,
+          source_url TEXT,
+          content_hash TEXT,
+          status TEXT DEFAULT 'ready',
+          meta_json TEXT,
+          created_at INTEGER
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_materials_hash ON materials(content_hash);
+        CREATE INDEX IF NOT EXISTS idx_materials_project ON materials(project_id, created_at);
+
+        CREATE TABLE IF NOT EXISTS material_chunks (
+          id INTEGER PRIMARY KEY,
+          material_id TEXT NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+          ordinal INTEGER NOT NULL,
+          content TEXT NOT NULL,
+          tokens INTEGER,
+          heading_path TEXT,
+          page INTEGER,
+          start_ms INTEGER,
+          end_ms INTEGER,
+          content_hash TEXT,
+          embedding BLOB,
+          dim INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_chunks_material ON material_chunks(material_id, ordinal);
+        CREATE INDEX IF NOT EXISTS idx_chunks_hash ON material_chunks(content_hash);
+      `)
+    },
+  },
+  {
+    version: 12,
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS memory_entries (
+          id TEXT PRIMARY KEY,
+          scope TEXT,
+          kind TEXT NOT NULL,
+          content TEXT NOT NULL,
+          source_json TEXT,
+          confidence REAL DEFAULT 0.5,
+          status TEXT DEFAULT 'active',
+          created_at INTEGER,
+          updated_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_memory_status ON memory_entries(status, kind);
+
+        CREATE TABLE IF NOT EXISTS learner_profile (
+          key TEXT PRIMARY KEY,
+          value_json TEXT NOT NULL,
+          updated_at INTEGER
+        );
+
+        CREATE TABLE IF NOT EXISTS usage_daily (
+          day TEXT NOT NULL,
+          model TEXT NOT NULL,
+          purpose TEXT NOT NULL,
+          tokens_in INTEGER DEFAULT 0,
+          tokens_out INTEGER DEFAULT 0,
+          cost_micro INTEGER DEFAULT 0,
+          PRIMARY KEY (day, model, purpose)
+        );
+      `)
+    },
+  },
 ]
+
+/**
+ * 迁移前备份：已有数据库且存在待执行迁移时，用 VACUUM INTO 生成一致性副本。
+ * WAL 模式下比直接复制文件安全，失败则中止迁移以保护数据。
+ */
+function backupBeforeMigrate(db, file, pending, appliedMax) {
+  if (!file || file === ':memory:' || pending.length === 0 || appliedMax === 0) return null
+  const dir = path.join(path.dirname(file), 'backup')
+  fs.mkdirSync(dir, { recursive: true })
+  const target = path.join(dir, `pystudy-v${appliedMax}-${Date.now()}.db`)
+  db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`)
+  return target
+}
 
 /**
  * 初始化数据库结构（按 schema_migrations 逐版本执行）
  * @param {any} db
+ * @param {string|null} file
  */
-function migrate(db) {
+function migrate(db, file = null) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       version INTEGER PRIMARY KEY,
@@ -335,8 +516,11 @@ function migrate(db) {
       .map((row) => row.version),
   )
 
-  for (const migration of MIGRATIONS) {
-    if (applied.has(migration.version)) continue
+  const pending = MIGRATIONS.filter((migration) => !applied.has(migration.version))
+  const appliedMax = applied.size > 0 ? Math.max(...applied) : 0
+  backupBeforeMigrate(db, file, pending, appliedMax)
+
+  for (const migration of pending) {
     const tx = db.transaction(() => {
       migration.up(db)
       db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(
@@ -391,7 +575,7 @@ export function openDatabase(file) {
   try {
     db.pragma('journal_mode = WAL')
     db.pragma('foreign_keys = ON')
-    migrate(db)
+    migrate(db, file)
   } catch (error) {
     db.close()
     throw new AppError(ErrorCodes.DB_OPEN_FAILED, `数据库初始化失败：${error.message}`)

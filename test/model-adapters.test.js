@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  ChatOpenAICompat,
   ResponsesFormatError,
   adaptResponsesResult,
   ensureAssistantRole,
@@ -10,6 +11,7 @@ import {
   toResponsesInput,
   toResponsesTools,
 } from '../electron/runtime/modelAdapters.js'
+import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages'
 
 test('流式增量缺 role 时补 assistant', () => {
   assert.deepEqual(ensureAssistantRole({ content: '你' }), { content: '你', role: 'assistant' })
@@ -51,6 +53,91 @@ test('异步可迭代对象逐项转换', async () => {
   assert.equal(values.length, 2)
   assert.equal(values[0].choices[0].delta.role, 'assistant')
   assert.equal(values[1].choices[0].delta.role, 'assistant')
+})
+
+test('思考增量改写成 <thinking> 标签，避免 langchain 丢掉 reasoning_content', () => {
+  const chunk = { choices: [{ index: 0, delta: { reasoning_content: '先算 9.11 - 9.8' } }] }
+
+  const normalized = normalizeCompletionChunk(chunk)
+
+  assert.equal(normalized.choices[0].delta.reasoning_content, undefined)
+  assert.equal(normalized.choices[0].delta.content, '<thinking>先算 9.11 - 9.8</thinking>')
+  assert.equal(normalized.choices[0].delta.role, 'assistant')
+})
+
+test('请求回传时把 assistant 的 reasoning_content 补回', () => {
+  const model = new ChatOpenAICompat({ model: 'deepseek-v4-pro', apiKey: 'test' })
+  model.outboundMessages = [
+    new HumanMessage('hi'),
+    new AIMessage({
+      content: '',
+      tool_calls: [{ id: 'call_1', name: 'read_file', args: { path: 'a.py' } }],
+      additional_kwargs: { reasoning_content: '先看看文件' },
+    }),
+    new ToolMessage({ content: 'ok', tool_call_id: 'call_1', name: 'read_file' }),
+  ]
+
+  const request = {
+    messages: [
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: null, tool_calls: [] },
+      { role: 'tool', content: 'ok', tool_call_id: 'call_1' },
+    ],
+  }
+
+  model.attachReasoning(request)
+
+  assert.equal(request.messages[1].reasoning_content, '先看看文件')
+  assert.equal(request.messages[0].reasoning_content, undefined)
+  assert.equal(request.messages[2].reasoning_content, undefined)
+})
+
+test('流式请求里既回传 reasoning_content，又把思考增量交给正文解析', async () => {
+  const model = new ChatOpenAICompat({ model: 'deepseek-v4-pro', apiKey: 'test' })
+  let captured = null
+
+  // 直接替换 SDK 客户端，避免任何真实网络请求（ChatOpenAI 会复用已存在的 client）
+  model.client = {
+    chat: {
+      completions: {
+        create: async (request) => {
+          captured = request
+          return (async function* fakeStream() {
+            yield {
+              id: 'chunk-1',
+              choices: [{ index: 0, delta: { role: 'assistant', reasoning_content: '想一想' } }],
+            }
+            yield {
+              id: 'chunk-2',
+              choices: [
+                { index: 0, delta: { role: 'assistant', content: '答案' }, finish_reason: 'stop' },
+              ],
+            }
+          })()
+        },
+      },
+    },
+  }
+
+  const messages = [
+    new HumanMessage('hi'),
+    new AIMessage({
+      content: '',
+      tool_calls: [{ id: 'call_1', name: 'read_file', args: {} }],
+      additional_kwargs: { reasoning_content: '上一轮思考' },
+    }),
+    new ToolMessage({ content: 'ok', tool_call_id: 'call_1', name: 'read_file' }),
+  ]
+
+  let text = ''
+  for await (const chunk of await model.stream(messages)) {
+    if (typeof chunk.content === 'string') text += chunk.content
+  }
+
+  // 请求体：assistant 消息带回了 reasoning_content
+  assert.equal(captured.messages[1].reasoning_content, '上一轮思考')
+  // 响应流：思考增量被改写成标签正文，thinkingParser 才能分流
+  assert.equal(text, '<thinking>想一想</thinking>答案')
 })
 
 test('Responses 标准返回体解析出正文、思考、工具调用与用量', () => {

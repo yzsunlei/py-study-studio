@@ -406,14 +406,26 @@ export function createWorkbenchService(options) {
       if (controller.signal.aborted) {
         throw new AppError(ErrorCodes.RUN_CANCELLED, '运行已取消')
       }
-      return registry.execute(name, args, {
-        runId,
-        sessionId: session.id,
-        projectId,
-        processIds: active.processIds,
-        signal: controller.signal,
-        emit: (type, payload) => events.push(type, payload),
-      })
+      try {
+        return await registry.execute(name, args, {
+          runId,
+          sessionId: session.id,
+          projectId,
+          processIds: active.processIds,
+          signal: controller.signal,
+          emit: (type, payload) => events.push(type, payload),
+        })
+      } catch (error) {
+        // 工具失败要能事后定位：记下工具名、错误码与关键参数
+        logger?.warn('工具调用失败', {
+          runId,
+          tool: name,
+          code: error?.code ?? 'TOOL_ERROR',
+          message: error?.message ?? '工具执行失败',
+          target: args?.path ?? args?.query ?? args?.name ?? null,
+        })
+        throw error
+      }
     }
 
     const persist = async (result) => {

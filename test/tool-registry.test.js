@@ -71,6 +71,15 @@ test('read_file 支持行范围且拒绝忽略目录', async () => {
   })
 })
 
+test('read_file 读不存在的文件给出可读错误码而不是原始异常', async () => {
+  const { registry, context } = build()
+
+  await assert.rejects(registry.execute('read_file', { path: 'missing.py' }, context), {
+    code: ErrorCodes.PATH_INVALID,
+    message: '文件不存在或不可读取',
+  })
+})
+
 test('list_dir 不返回被忽略目录内容', async () => {
   const root = makeProject({
     'main.py': 'x',

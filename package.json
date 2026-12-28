@@ -1,7 +1,7 @@
 {
   "name": "py-study-workbench",
   "productName": "PyStudy",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "AI 全栈学习工作台（PyStudy）· 本地桌面工具",
   "license": "MIT",
   "type": "module",
@@ -34,6 +34,7 @@
     "@langchain/core": "^0.3.80",
     "@langchain/openai": "^0.3.17",
     "openai": "^4.104.0",
+    "pdfjs-dist": "^4.10.38",
     "pinia": "^2.3.0",
     "vue": "^3.5.13",
     "vue-router": "^4.5.0"

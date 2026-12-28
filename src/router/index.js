@@ -21,6 +21,42 @@ const routes = [
     meta: { title: '工作台', module: '07' },
   },
   {
+    path: '/plan',
+    name: 'plan',
+    component: () => import('@/views/PlanView.vue'),
+    meta: { title: '学习计划', module: '11' },
+  },
+  {
+    path: '/practice',
+    name: 'practice',
+    component: () => import('@/views/PracticeView.vue'),
+    meta: { title: '练习', module: '12' },
+  },
+  {
+    path: '/materials',
+    name: 'materials',
+    component: () => import('@/views/MaterialsView.vue'),
+    meta: { title: '资料库', module: '13' },
+  },
+  {
+    path: '/code',
+    name: 'code',
+    component: () => import('@/views/CodeView.vue'),
+    meta: { title: '代码浏览', module: '13' },
+  },
+  {
+    path: '/profile',
+    name: 'profile',
+    component: () => import('@/views/ProfileView.vue'),
+    meta: { title: '画像与设置', module: '14' },
+  },
+  {
+    path: '/review',
+    name: 'review',
+    component: () => import('@/views/ReviewView.vue'),
+    meta: { title: '复盘', module: '11' },
+  },
+  {
     path: '/knowledge',
     name: 'knowledge',
     component: () => import('@/views/KnowledgeView.vue'),

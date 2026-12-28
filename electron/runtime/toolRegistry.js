@@ -298,12 +298,22 @@ export function createToolRegistry(options = {}) {
   }
 
   function readTextFile(filePath) {
-    const stat = fs.statSync(filePath)
+    let stat
+    try {
+      stat = fs.statSync(filePath)
+    } catch {
+      // 路径守卫允许「尚不存在」的路径（写文件要用），读到时必须自己兜底成可读的错误码
+      throw new AppError(ErrorCodes.PATH_INVALID, '文件不存在或不可读取')
+    }
     if (!stat.isFile()) throw new AppError(ErrorCodes.PATH_INVALID, '目标不是文件')
     if (stat.size > MAX_READ_BYTES) {
       throw new AppError(ErrorCodes.TOOL_INVALID_ARGUMENT, '文件超过 1MB，请用行范围读取或先索引')
     }
-    return fs.readFileSync(filePath, 'utf8')
+    try {
+      return fs.readFileSync(filePath, 'utf8')
+    } catch {
+      throw new AppError(ErrorCodes.PATH_INVALID, '文件读取失败')
+    }
   }
 
   function listEntries(absoluteDir, relDir, depth, context) {

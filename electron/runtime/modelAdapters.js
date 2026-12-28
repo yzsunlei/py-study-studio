@@ -11,6 +11,9 @@ import { ErrorCodes } from '../errors.js'
 
 export const ASSISTANT_ROLE = 'assistant'
 
+/** 思考增量改写用的标签，与 thinkingParser 的默认标签保持一致 */
+const REASONING_TAG = 'thinking'
+
 const FORMAT_HINT = '该端点不支持 Responses 格式，请改用 Chat 格式'
 
 /**
@@ -53,7 +56,11 @@ export function ensureAssistantRole(delta) {
 }
 
 /**
- * 归一化 Chat Completions 流式 chunk（逐个 choice 补 role）
+ * 归一化 Chat Completions 流式 chunk：补 role，并把思考增量转成标签正文。
+ *
+ * - 兼容端点流式增量常缺 role：按 assistant 处理，避免上游消息类型判定失败
+ * - 思考模型的 `reasoning_content` 会被 langchain 的消息转换丢弃，这里改写成
+ *   `<thinking>…</thinking>` 塞进正文，交给 thinkingParser 分流，思考内容才不会丢
  * @param {any} chunk
  * @returns {any}
  */
@@ -63,6 +70,15 @@ export function normalizeCompletionChunk(chunk) {
   const choices = chunk.choices.map((choice) => {
     const delta = choice?.delta
     const next = ensureAssistantRole(delta)
+    const reasoning = typeof next?.reasoning_content === 'string' ? next.reasoning_content : ''
+    if (reasoning !== '') {
+      const moved = { ...next }
+      delete moved.reasoning_content
+      const content = typeof next.content === 'string' ? next.content : ''
+      moved.content = `<${REASONING_TAG}>${reasoning}</${REASONING_TAG}>${content}`
+      changed = true
+      return { ...choice, delta: moved }
+    }
     if (next === delta) return choice
     changed = true
     return { ...choice, delta: next }
@@ -84,7 +100,9 @@ export async function* mapAsyncIterable(source, transform) {
 }
 
 /**
- * Chat Completions 适配器：只补流式 role，其余行为与 ChatOpenAI 一致
+ * Chat Completions 适配器：在 ChatOpenAI 之上补两件事
+ * 1. 流式 role 兜底，并把思考增量转成标签正文
+ * 2. 把 assistant 消息的 reasoning_content 原样回传（思考模式下的工具循环要求）
  */
 export class ChatOpenAICompat extends ChatOpenAI {
   static lc_name() {
@@ -92,10 +110,59 @@ export class ChatOpenAICompat extends ChatOpenAI {
   }
 
   /**
+   * @param {any} fields
+   */
+  constructor(fields = {}) {
+    super(fields)
+    /** 本次请求的原始消息：langchain 转换会丢掉 reasoning_content，回传时要用 */
+    this.outboundMessages = null
+  }
+
+  async _generate(messages, options, runManager) {
+    this.outboundMessages = messages
+    try {
+      return await super._generate(messages, options, runManager)
+    } finally {
+      this.outboundMessages = null
+    }
+  }
+
+  async *_streamResponseChunks(messages, options, runManager) {
+    this.outboundMessages = messages
+    try {
+      yield* super._streamResponseChunks(messages, options, runManager)
+    } finally {
+      this.outboundMessages = null
+    }
+  }
+
+  /**
+   * 思考模式下（尤其带 tool_calls 时）服务端要求把 reasoning_content 回传，
+   * 否则第二轮起直接 400：The `reasoning_content` in the thinking mode must be passed back to the API.
+   * @param {any} request
+   */
+  attachReasoning(request) {
+    const originals = this.outboundMessages
+    const target = request?.messages
+    if (!Array.isArray(originals) || !Array.isArray(target)) return
+    // langchain 对 system/human/ai/tool 是逐条一对一转换，长度不一致时宁可不注入
+    if (target.length !== originals.length) return
+
+    for (let index = 0; index < target.length; index += 1) {
+      const reasoning = originals[index]?.additional_kwargs?.reasoning_content
+      const message = target[index]
+      if (typeof reasoning !== 'string' || reasoning === '') continue
+      if (!message || message.role !== ASSISTANT_ROLE) continue
+      message.reasoning_content = reasoning
+    }
+  }
+
+  /**
    * @param {any} request
    * @param {any} options
    */
   async completionWithRetry(request, options) {
+    this.attachReasoning(request)
     const result = await super.completionWithRetry(request, options)
     if (request?.stream && result && typeof result[Symbol.asyncIterator] === 'function') {
       return mapAsyncIterable(result, normalizeCompletionChunk)

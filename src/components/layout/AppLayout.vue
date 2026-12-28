@@ -21,6 +21,12 @@ const router = useRouter()
 const navItems = [
   { to: '/projects', label: '项目', hint: '空间与索引' },
   { to: '/workbench', label: '工作台', hint: '对话与执行' },
+  { to: '/plan', label: '学习计划', hint: '目标与看板' },
+  { to: '/practice', label: '练习', hint: '刷题与复习' },
+  { to: '/materials', label: '资料库', hint: '文档与检索' },
+  { to: '/code', label: '代码浏览', hint: '文件与符号' },
+  { to: '/profile', label: '画像与设置', hint: '记忆与用量' },
+  { to: '/review', label: '复盘', hint: '日报与时间线' },
   { to: '/knowledge', label: '知识', hint: '页面与提案' },
   { to: '/artifacts', label: '产物', hint: 'lab 与验证' },
   { to: '/notes', label: '笔记', hint: '沉淀与导出' },
